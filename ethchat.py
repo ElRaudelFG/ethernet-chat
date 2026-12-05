@@ -10,6 +10,7 @@ Ownership:
 """
 
 import argparse
+import re
 import threading
 import time
 
@@ -24,6 +25,14 @@ HELP = """Commands:
   /peers      list hosts we have heard from
   /help       show this help
   /quit       say BYE and exit"""
+
+# Six pairs of hex digits separated by ":" (e.g. 08:00:27:ab:cd:ef).
+MAC_RE = re.compile(r"^([0-9a-f]{2}:){5}[0-9a-f]{2}$")
+
+
+def is_valid_mac(mac: str) -> bool:
+    """True if mac looks like aa:bb:cc:dd:ee:ff (case-insensitive)."""
+    return bool(MAC_RE.match(mac.lower()))
 
 
 class ChatState:
@@ -109,14 +118,35 @@ def input_loop(state: ChatState):
                 return
             elif cmd == "/help":
                 print(HELP)
-            # TODO(Person A): /to <MAC>  -> validate the MAC, set state.dest
-            # TODO(Person A): /all       -> state.dest = BROADCAST_MAC
-            # TODO(Person A): /peers     -> print state.peers (MAC and nickname)
+            elif cmd == "/to":
+                mac = arg.strip().lower()
+                if not is_valid_mac(mac):
+                    print("Usage: /to <MAC>, e.g. /to 08:00:27:ab:cd:ef")
+                elif mac == state.my_mac:
+                    print("That's your own MAC, pick another host (see /peers)")
+                else:
+                    state.dest = mac
+                    print(f"Now sending unicast to {mac}")
+            elif cmd == "/all":
+                state.dest = BROADCAST_MAC
+                print(f"Now sending broadcast to {BROADCAST_MAC}")
+            elif cmd == "/peers":
+                with state.lock:
+                    peers = dict(state.peers)   # copy: the sniffer thread edits it
+                if not peers:
+                    print("No peers yet (they show up when they send HELLO)")
+                else:
+                    print("Peers:")
+                    for mac, nick in sorted(peers.items()):
+                        print(f"  {mac}  {nick}")
             else:
                 print("Unknown command, try /help")
             continue
 
-        # TODO(Person A): reject text longer than MAX_MSG_LEN bytes (UTF-8).
+        size = len(line.encode("utf-8"))   # count bytes, not characters
+        if size > MAX_MSG_LEN:
+            print(f"Message too long: {size} bytes, max is {MAX_MSG_LEN}. Not sent.")
+            continue
         seq = state.next_seq()
         if state.dest != BROADCAST_MAC:
             state.pending[seq] = time.time()   # ACK handler uses this for RTT
@@ -129,18 +159,24 @@ def main():
     ap.add_argument("-n", "--nick", required=True, help="your nickname (max 16 bytes)")
     ap.add_argument("--to", help="start in unicast mode to this MAC")
     args = ap.parse_args()
+    if args.to and not is_valid_mac(args.to):
+        ap.error(f"--to {args.to!r} is not a MAC like 08:00:27:ab:cd:ef")
+    if args.to:
+        args.to = args.to.lower()
 
     state = ChatState(args.iface, args.nick, args.to)
     print(f"EtherChat on {state.iface} as {state.nick} ({state.my_mac})")
 
     sniffer = start_sniffer(state)
     time.sleep(0.2)  # let the sniffer start before we say HELLO
-    # TODO(Person A): broadcast HELLO here, e.g.
-    #   state.send(BROADCAST_MAC, HELLO, state.next_seq())
+    state.send(BROADCAST_MAC, HELLO, state.next_seq())   # announce ourselves
     try:
         input_loop(state)
     finally:
-        # TODO(Person A): broadcast BYE before exiting.
+        try:
+            state.send(BROADCAST_MAC, BYE, state.next_seq())   # tell peers we left
+        except Exception as e:
+            print(f"Could not send BYE: {e}")
         sniffer.stop()
         print("Bye!")
 

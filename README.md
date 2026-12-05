@@ -84,8 +84,8 @@ Filter with `eth.type == 0x88b5`. For named fields, copy
 ## Status / TODO
 
 - [x] Protocol header (`protocol.py`)
-- [ ] Sending side: commands, HELLO, BYE (Person A)
+- [x] Sending side: commands, HELLO, BYE (Person A)
 - [ ] Receiving side: decode, ACK, peer list, RTT print (Person B)
-- [ ] VM setup and screenshots (Person B)
+- [ ] VM setup and screenshots (Person A)
 - [ ] Wireshark dissector message field (Person B)
 - [ ] `captures/sample.pcap` from the demo
