@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.vscode/
+.idea/
+.DS_Store
+# Keep captures/sample.pcap, ignore scratch captures
+captures/*.pcap
+!captures/sample.pcap
+*.pcapng
